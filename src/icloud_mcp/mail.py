@@ -20,6 +20,7 @@ from .mail_utils import (
     check_recipients_allowed,
     close_imap_client,
     ensure_local_files_allowed,
+    ensure_sending_allowed,
     extract_message_body,
     fetch_message,
     find_attachment,
@@ -435,6 +436,7 @@ def send_message(
     reply_to_message_id: str | None = None,
     reply_to_folder: str = "INBOX",
 ) -> dict[str, Any]:
+    ensure_sending_allowed()
     username, password = require_auth()
     msg, recipients, parts = _compose(
         username, password, to, subject, body, cc, bcc, html, attachment_paths, reply_to_message_id, reply_to_folder

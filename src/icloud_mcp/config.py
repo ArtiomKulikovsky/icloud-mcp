@@ -100,6 +100,11 @@ class Config:
     # Set at startup by server.main(); True unless disabled for an unprotected HTTP server.
     ENV_CREDENTIALS_ACTIVE: bool = True
 
+    # Outgoing mail. Off by default: the email_send tool is not registered and calendar
+    # changes do not email iTIP invitations or cancellations. Drafts still work.
+    # Set ICLOUD_MCP_ALLOW_SENDING=true to restore sending (EMAIL_SEND_ALLOWLIST still applies).
+    ALLOW_SENDING: bool = bool(_env_bool("ICLOUD_MCP_ALLOW_SENDING", False))
+
     # Size limits
     EMAIL_BODY_MAX_CHARS: int = int(os.getenv("EMAIL_BODY_MAX_CHARS", "20000"))
     # Outbound recipients (email_send, email_save_draft, calendar invitations) must match

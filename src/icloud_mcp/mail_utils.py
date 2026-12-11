@@ -16,6 +16,7 @@ import mimetypes
 import os
 import re
 import smtplib
+import ssl
 from dataclasses import asdict, dataclass
 from email import encoders
 from email.header import decode_header
@@ -71,9 +72,29 @@ def close_imap_client(client: IMAPClient | None) -> None:
             pass
 
 
+def ensure_sending_allowed() -> None:
+    """Refuse to send mail unless the operator enabled it (ICLOUD_MCP_ALLOW_SENDING=true)."""
+    if not config.ALLOW_SENDING:
+        raise PermissionError(
+            "Sending mail is disabled on this server (ICLOUD_MCP_ALLOW_SENDING is not true). "
+            "Use email_save_draft instead; the user can review and send the draft themselves."
+        )
+
+
+def verified_tls_context() -> ssl.SSLContext:
+    """TLS context that checks the server certificate and host name.
+
+    ``smtplib.SMTP.starttls()`` without a context does NOT verify the certificate,
+    which would expose the app-specific password to anyone able to intercept the
+    connection.
+    """
+    return ssl.create_default_context()
+
+
 def get_smtp_client(username: str, password: str) -> smtplib.SMTP:
+    ensure_sending_allowed()
     client = smtplib.SMTP(config.SMTP_SERVER, config.SMTP_PORT, timeout=60)
-    client.starttls()
+    client.starttls(context=verified_tls_context())
     try:
         client.login(username, password)
     except smtplib.SMTPAuthenticationError as e:

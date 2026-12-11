@@ -24,7 +24,7 @@ from dateutil.rrule import rrulestr
 
 from .auth import require_auth
 from .config import config
-from .mail_utils import check_recipients_allowed, clean_rich_text, parse_recipients
+from .mail_utils import check_recipients_allowed, clean_rich_text, parse_recipients, verified_tls_context
 from .urls import ensure_icloud_url
 
 logger = logging.getLogger(__name__)
@@ -251,9 +251,19 @@ def _reminder_minutes(reminders: list[Any] | None, start: date | datetime | None
 
 
 def _validate_attendees(attendees: list[str] | None) -> list[str]:
-    """Normalise attendee addresses and enforce EMAIL_SEND_ALLOWLIST."""
+    """Normalise attendee addresses and enforce EMAIL_SEND_ALLOWLIST.
+
+    With sending disabled, attendees cannot be added at all: iCloud's own server-side
+    scheduling can email invitations to attendees, which would bypass that setting.
+    """
     if not attendees:
         return []
+    if not config.ALLOW_SENDING:
+        raise PermissionError(
+            "Adding attendees is disabled on this server because it can make iCloud email "
+            "invitations (ICLOUD_MCP_ALLOW_SENDING is not true). Create the event without "
+            "attendees and let the user invite people themselves."
+        )
     addresses = []
     for item in attendees:
         for parsed in parse_recipients(item, "attendees"):
@@ -399,7 +409,7 @@ def _send_calendar_invitation(
 
     smtp_client = smtplib.SMTP(config.SMTP_SERVER, config.SMTP_PORT, timeout=30)
     try:
-        smtp_client.starttls()
+        smtp_client.starttls(context=verified_tls_context())
         smtp_client.login(organizer_email, organizer_password)
         smtp_client.send_message(msg, from_addr=organizer_email, to_addrs=[attendee_email])
     finally:
@@ -418,6 +428,19 @@ def _send_calendar_invitation(
         logger.warning("Could not save invitation copy to Sent: %s", e)
 
 
+def _organizer_address(ical_data: str) -> str | None:
+    """Lower-cased ORGANIZER address of the event, or None when the event has none."""
+    unfolded = re.sub(r"\r?\n[ \t]", "", ical_data or "")
+    for line in unfolded.splitlines():
+        if line.upper().startswith("ORGANIZER"):
+            match = re.search(r"mailto:([^\s;\"]+)", line, re.IGNORECASE)
+            if match:
+                return match.group(1).strip().lower()
+            # No mailto: treat as someone else, so nothing is sent on their behalf.
+            return line.rpartition(":")[2].strip().lower() or "unknown"
+    return None
+
+
 def _notify_attendees(
     email: str,
     password: str,
@@ -429,10 +452,27 @@ def _notify_attendees(
     location: str | None,
     method: str,
 ) -> list[str]:
-    """Send iTIP mail to each attendee; returns the list of failures."""
+    """Send iTIP mail to each attendee; returns the list of failures.
+
+    Nothing is sent when sending is disabled (ICLOUD_MCP_ALLOW_SENDING), when the
+    account is not the event's organizer (an attendee must not send REQUEST/CANCEL
+    to everyone else), or to addresses outside EMAIL_SEND_ALLOWLIST.
+    """
+    if not config.ALLOW_SENDING:
+        logger.info("Sending disabled: not emailing %s to %d attendee(s)", method, len(attendees))
+        return []
+    organizer = _organizer_address(ical_data)
+    if organizer and organizer != email.lower():
+        logger.info("Not the organizer (%s): not emailing %s to attendees", organizer, method)
+        return []
     failed = []
     for attendee_email in attendees:
         if attendee_email.lower() == email.lower():
+            continue
+        try:
+            check_recipients_allowed([attendee_email])
+        except PermissionError:
+            failed.append(attendee_email)
             continue
         try:
             _send_calendar_invitation(
