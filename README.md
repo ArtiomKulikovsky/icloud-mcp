@@ -5,8 +5,9 @@
 > - **Verified TLS for SMTP.** `smtplib.starttls()` without a context does not check Apple's certificate; mail and iTIP sending now use `ssl.create_default_context()`.
 > - **Sending off by default** (`ICLOUD_MCP_ALLOW_SENDING`, default `false`). With it off, `email_send` is not registered, events cannot get attendees (iCloud's own scheduling could email them), and no invitations or cancellations are sent. `email_save_draft` still works, so Claude drafts and you send.
 > - **No mail on behalf of other organizers.** When sending is on, invitations/cancellations go out only for events you organize, and every attendee must pass `EMAIL_SEND_ALLOWLIST` (deleting an event used to email all attendees, bypassing the allowlist).
+> - **`email_send_to_self`** (`ICLOUD_MCP_ALLOW_SEND_TO_SELF`, default `false`): a separate tool for briefings and notes to your own inbox. Its only parameters are `subject` and `body`; the recipient comes from `ICLOUD_MCP_SELF_ADDRESS` (required, no fallback), with no CC/BCC, reply, attachments or HTML. Subjects get a `[Claude] ` prefix, messages carry an `X-iCloud-MCP` header and a footer, and `ICLOUD_MCP_SELF_SEND_MAX_PER_DAY` (default 20, in memory) caps runaway loops. It works even when `ICLOUD_MCP_ALLOW_SENDING` is off, and gets its own permission in your MCP client.
 > - **Pinned direct dependencies** in `pyproject.toml`.
-> - Tests: `tests/test_sending_policy.py`.
+> - Tests: `tests/test_sending_policy.py`, `tests/test_send_to_self.py`, `tests/test_send_to_self_mcp.py`.
 
 [Model Context Protocol](https://modelcontextprotocol.io) server for iCloud. Gives Claude (Desktop, Code, claude.ai connectors) and any other MCP client full access to an iCloud account:
 
