@@ -2,9 +2,11 @@
 
 import email as email_lib
 import logging
-from datetime import date
+import threading
+from datetime import date, datetime
 from email.utils import formatdate
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from imapclient import IMAPClient
 
@@ -20,6 +22,7 @@ from .mail_utils import (
     check_recipients_allowed,
     close_imap_client,
     ensure_local_files_allowed,
+    ensure_self_send_allowed,
     ensure_sending_allowed,
     extract_message_body,
     fetch_message,
@@ -31,6 +34,7 @@ from .mail_utils import (
     list_attachments,
     message_summary,
     move_messages,
+    open_smtp_client,
     parse_recipients,
     permanently_delete,
     raw_message_from_data,
@@ -463,6 +467,91 @@ def send_message(
     if saved_to:
         result["saved_to_folder"] = saved_to
     return result
+
+
+# ---------------------------------------------------------------------------
+# Send to self: fixed recipient from the environment, plain text only
+# ---------------------------------------------------------------------------
+
+SELF_SEND_HEADER = "X-iCloud-MCP"
+SELF_SEND_FOOTER = "\n\n--\nSent by Claude with email_send_to_self (iCloud MCP)."
+
+_self_send_lock = threading.Lock()
+_self_send_day: str | None = None
+_self_send_count = 0
+
+
+def _today() -> str:
+    try:
+        tz = ZoneInfo(config.DEFAULT_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo("UTC")
+    return datetime.now(tz).date().isoformat()
+
+
+def _take_self_send_slot() -> None:
+    """Per-day cap on send-to-self, kept in memory (resets when the server restarts)."""
+    global _self_send_day, _self_send_count
+    limit = config.SELF_SEND_MAX_PER_DAY
+    with _self_send_lock:
+        today = _today()
+        if _self_send_day != today:
+            _self_send_day, _self_send_count = today, 0
+        if limit > 0 and _self_send_count >= limit:
+            raise PermissionError(
+                f"Daily limit reached: email_send_to_self already sent {_self_send_count} message(s) "
+                f"today (ICLOUD_MCP_SELF_SEND_MAX_PER_DAY={limit})."
+            )
+        _self_send_count += 1
+
+
+def _reset_self_send_counter() -> None:
+    """For tests."""
+    global _self_send_day, _self_send_count
+    with _self_send_lock:
+        _self_send_day, _self_send_count = None, 0
+
+
+def _self_address() -> str:
+    """The one recipient, read from ICLOUD_MCP_SELF_ADDRESS. Nothing in a request can change it."""
+    configured = config.SELF_ADDRESS
+    if not configured:
+        raise PermissionError(
+            "email_send_to_self is not configured: set ICLOUD_MCP_SELF_ADDRESS on the server."
+        )
+    parsed = bare_addresses(parse_recipients(configured, "ICLOUD_MCP_SELF_ADDRESS"))
+    if len(parsed) != 1:
+        raise PermissionError("ICLOUD_MCP_SELF_ADDRESS must contain exactly one email address.")
+    return parsed[0]
+
+
+def send_to_self(subject: str, body: str) -> dict[str, Any]:
+    """Email a plain-text note to the owner's own address (ICLOUD_MCP_SELF_ADDRESS).
+
+    Deliberately takes no recipient, CC, BCC, reply or attachment arguments.
+    """
+    ensure_self_send_allowed()
+    recipient = _self_address()
+    subject = validate_header_text(subject, "subject").strip() or "(no subject)"
+    body = body or ""
+    if config.SELF_SEND_MAX_BODY_CHARS > 0 and len(body) > config.SELF_SEND_MAX_BODY_CHARS:
+        raise ValueError(
+            f"Body is longer than {config.SELF_SEND_MAX_BODY_CHARS} characters; shorten it."
+        )
+    username, password = require_auth()
+    _take_self_send_slot()
+
+    msg = build_email_message(body + SELF_SEND_FOOTER, False, [])
+    msg["From"] = username
+    msg["To"] = recipient
+    msg["Subject"] = f"{config.SELF_SEND_SUBJECT_PREFIX}{subject}"
+    msg["Date"] = formatdate(localtime=True)
+    msg[SELF_SEND_HEADER] = "email_send_to_self"
+
+    with open_smtp_client(username, password) as smtp:
+        smtp.send_message(msg, from_addr=username, to_addrs=[recipient])
+
+    return {"status": "success", "message": f"Sent to {recipient}", "to": recipient, "subject": msg["Subject"]}
 
 
 def save_draft(

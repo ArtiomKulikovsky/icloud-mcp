@@ -105,6 +105,18 @@ class Config:
     # Set ICLOUD_MCP_ALLOW_SENDING=true to restore sending (EMAIL_SEND_ALLOWLIST still applies).
     ALLOW_SENDING: bool = bool(_env_bool("ICLOUD_MCP_ALLOW_SENDING", False))
 
+    # Send-to-self: a separate, narrower tool (email_send_to_self) for briefings and notes
+    # the owner wants in their own inbox. Independent of ALLOW_SENDING, off by default.
+    # The recipient is fixed here, never taken from the model: ICLOUD_MCP_SELF_ADDRESS (required),
+    # and nothing in a request can change it. No CC/BCC/reply/attachments/HTML.
+    ALLOW_SEND_TO_SELF: bool = bool(_env_bool("ICLOUD_MCP_ALLOW_SEND_TO_SELF", False))
+    SELF_ADDRESS: str | None = (os.getenv("ICLOUD_MCP_SELF_ADDRESS") or "").strip() or None
+    SELF_SEND_SUBJECT_PREFIX: str = os.getenv("ICLOUD_MCP_SELF_SEND_SUBJECT_PREFIX", "[Claude] ")
+    # Daily cap against runaway loops (0 = no cap). Counted in memory, so it resets if the
+    # server restarts; Cloud Run with --max-instances 1 keeps one counter per running instance.
+    SELF_SEND_MAX_PER_DAY: int = int(os.getenv("ICLOUD_MCP_SELF_SEND_MAX_PER_DAY", "20"))
+    SELF_SEND_MAX_BODY_CHARS: int = int(os.getenv("ICLOUD_MCP_SELF_SEND_MAX_BODY_CHARS", "100000"))
+
     # Size limits
     EMAIL_BODY_MAX_CHARS: int = int(os.getenv("EMAIL_BODY_MAX_CHARS", "20000"))
     # Outbound recipients (email_send, email_save_draft, calendar invitations) must match

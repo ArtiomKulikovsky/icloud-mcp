@@ -91,8 +91,22 @@ def verified_tls_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
+def ensure_self_send_allowed() -> None:
+    """Refuse send-to-self unless the operator enabled it (ICLOUD_MCP_ALLOW_SEND_TO_SELF=true)."""
+    if not config.ALLOW_SEND_TO_SELF:
+        raise PermissionError(
+            "Sending to yourself is disabled on this server (ICLOUD_MCP_ALLOW_SEND_TO_SELF is not true)."
+        )
+
+
 def get_smtp_client(username: str, password: str) -> smtplib.SMTP:
+    """SMTP client for general sending (requires ICLOUD_MCP_ALLOW_SENDING=true)."""
     ensure_sending_allowed()
+    return open_smtp_client(username, password)
+
+
+def open_smtp_client(username: str, password: str) -> smtplib.SMTP:
+    """Connect, upgrade to verified TLS and log in. Callers enforce their own sending policy."""
     client = smtplib.SMTP(config.SMTP_SERVER, config.SMTP_PORT, timeout=60)
     client.starttls(context=verified_tls_context())
     try:
