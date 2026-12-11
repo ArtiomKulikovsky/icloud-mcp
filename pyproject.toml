@@ -1,22 +1,26 @@
 [project]
 name = "icloud-mcp"
-version = "0.3.0"
+version = "0.3.0+hardened.1"
 description = "MCP server for iCloud: Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP/SMTP). Runs locally over stdio or as a stateless Streamable HTTP service."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
 keywords = ["mcp", "icloud", "caldav", "carddav", "imap", "smtp", "claude"]
+# Direct dependencies pinned to exact versions (checked 2026-12-11: newest release at
+# least two weeks old). python-dateutil stays on 2.9.0 and vobject on 0.9.9 on purpose:
+# both had unusual bursts of new releases in Nov-Dec 2026 and nothing here needs them.
+# Upgrade deliberately: bump a pin, run pytest, redeploy.
 dependencies = [
-    "fastmcp>=4.0,<5",
-    "caldav>=2.0",
-    "icalendar>=6.0",
-    "vobject>=0.9.6",
-    "imapclient>=3.0.1",
-    "inscriptis>=2.5.0",
-    "python-dateutil>=2.8",
-    "python-dotenv>=1.0.0",
-    "requests>=2.31.0",
-    "defusedxml>=0.7",
+    "fastmcp==4.2.6",
+    "caldav==3.7.0",
+    "icalendar==7.3.2",
+    "vobject==0.9.9",
+    "imapclient==4.3.0",
+    "inscriptis==2.7.7",
+    "python-dateutil==2.9.0",
+    "python-dotenv==1.2.4",
+    "requests==2.34.2",
+    "defusedxml==0.7.1",
     "tzdata; sys_platform == 'win32'",
 ]
 

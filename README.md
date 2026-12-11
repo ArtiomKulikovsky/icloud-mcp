@@ -1,5 +1,13 @@
 # iCloud MCP Server
 
+> **Hardened fork of [mike-tih/icloud-mcp](https://github.com/mike-tih/icloud-mcp)** (v0.3.0). Changes:
+>
+> - **Verified TLS for SMTP.** `smtplib.starttls()` without a context does not check Apple's certificate; mail and iTIP sending now use `ssl.create_default_context()`.
+> - **Sending off by default** (`ICLOUD_MCP_ALLOW_SENDING`, default `false`). With it off, `email_send` is not registered, events cannot get attendees (iCloud's own scheduling could email them), and no invitations or cancellations are sent. `email_save_draft` still works, so Claude drafts and you send.
+> - **No mail on behalf of other organizers.** When sending is on, invitations/cancellations go out only for events you organize, and every attendee must pass `EMAIL_SEND_ALLOWLIST` (deleting an event used to email all attendees, bypassing the allowlist).
+> - **Pinned direct dependencies** in `pyproject.toml`.
+> - Tests: `tests/test_sending_policy.py`.
+
 [Model Context Protocol](https://modelcontextprotocol.io) server for iCloud. Gives Claude (Desktop, Code, claude.ai connectors) and any other MCP client full access to an iCloud account:
 
 - **Calendar** (CalDAV): list/search/create/update/delete events, recurring events (RRULE), alerts (VALARM), IANA timezones, all-day events, iTIP invitations and cancellations by email.
